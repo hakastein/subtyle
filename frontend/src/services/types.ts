@@ -132,3 +132,10 @@ export function msToTimecode(ms: number): string {
   const s = totalSeconds % 60
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
+
+export interface CrashInfo {
+  time: string
+  label: string
+  path: string
+  stderrTail: string
+}

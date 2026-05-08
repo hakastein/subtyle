@@ -1,4 +1,4 @@
-import type { FolderScanResult, SubtitleFile, SubtitleStyle, SubtitleEvent, FrameResult, ProjectState } from './services/types'
+import type { FolderScanResult, SubtitleFile, SubtitleStyle, SubtitleEvent, FrameResult, ProjectState, CrashInfo } from './services/types'
 
 declare global {
   interface Window {
@@ -28,6 +28,8 @@ declare global {
             hasLibass: boolean
             filters: string
           }>
+          GetLastCrash(): Promise<CrashInfo | null>
+          AckCrash(): Promise<void>
         }
       }
     }
