@@ -37,6 +37,19 @@ func (a *App) guard(name string, retErr *error) {
 	}
 }
 
+// guardLog is the no-error-return variant of guard. Use for Wails-bound methods
+// that return only values (no error) — we still want to recover panics so the
+// process keeps running, but there is nowhere to put the error.
+func (a *App) guardLog(name string) {
+	if r := recover(); r != nil {
+		err := crashlog.RecoverFrom(name, r)
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "debug:log", fmt.Sprintf("[PANIC] %s: %v", name, r))
+			runtime.EventsEmit(a.ctx, "app:error", err.Error())
+		}
+	}
+}
+
 // App holds the application state and exposes methods to the frontend via Wails bindings.
 type App struct {
 	ctx         context.Context
@@ -136,6 +149,7 @@ func (a *App) startup(ctx context.Context) {
 
 // GetCrashLogPath returns the path to the crash log file (if any).
 func (a *App) GetCrashLogPath() string {
+	defer a.guardLog("GetCrashLogPath")
 	return crashlog.Path()
 }
 
@@ -213,6 +227,7 @@ func (a *App) rescanEmbeddedAfterReady(dir string) {
 
 // IsFfmpegReady returns true if ffmpeg has been found or downloaded.
 func (a *App) IsFfmpegReady() bool {
+	defer a.guardLog("IsFfmpegReady")
 	return a.extractor != nil
 }
 
@@ -227,6 +242,7 @@ type FfmpegState struct {
 // frontend can recover the correct state even if it missed the emitted events
 // (e.g. because the UI mounted after they fired).
 func (a *App) GetFfmpegState() FfmpegState {
+	defer a.guardLog("GetFfmpegState")
 	a.ffmpegStateMu.Lock()
 	defer a.ffmpegStateMu.Unlock()
 	return a.ffmpegState
@@ -234,6 +250,7 @@ func (a *App) GetFfmpegState() FfmpegState {
 
 // GetFfmpegDiag returns diagnostic info about the ffmpeg binary.
 func (a *App) GetFfmpegDiag() *ffmpeg.DiagInfo {
+	defer a.guardLog("GetFfmpegDiag")
 	if a.extractor == nil {
 		return &ffmpeg.DiagInfo{Path: "not found"}
 	}
@@ -242,11 +259,13 @@ func (a *App) GetFfmpegDiag() *ffmpeg.DiagInfo {
 
 // GetLocale returns the detected system locale ("en" or "ru").
 func (a *App) GetLocale() string {
+	defer a.guardLog("GetLocale")
 	return i18nPkg.DetectLocale()
 }
 
 // OpenFolder opens a native directory picker dialog and returns the selected path.
-func (a *App) OpenFolder() (string, error) {
+func (a *App) OpenFolder() (path string, err error) {
+	defer a.guard("OpenFolder", &err)
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{})
 	if err != nil {
 		return "", err
@@ -530,7 +549,8 @@ type SaveRequest struct {
 
 // SaveFile saves the styles for the given file. For embedded-source files,
 // the output is written next to videoPath as "<videoname>.[modified].ass".
-func (a *App) SaveFile(req SaveRequest) (string, error) {
+func (a *App) SaveFile(req SaveRequest) (outPath string, err error) {
+	defer a.guard("SaveFile", &err)
 	sf, ok := a.snapshotParsed(req.FileID)
 	if !ok {
 		return "", fmt.Errorf("file %q not found", req.FileID)
@@ -548,7 +568,6 @@ func (a *App) SaveFile(req SaveRequest) (string, error) {
 	modified := sf
 	modified.Styles = req.Styles
 
-	var outPath string
 	if sf.Source == "embedded" {
 		if req.VideoPath == "" {
 			return "", fmt.Errorf("videoPath required for embedded file %q", req.FileID)
@@ -579,12 +598,12 @@ func (a *App) SaveFile(req SaveRequest) (string, error) {
 
 // SaveAll iterates over the provided save requests and calls SaveFile for each.
 // Returns a list of paths that were written, one per successful save.
-func (a *App) SaveAll(requests []SaveRequest) ([]string, error) {
-	var paths []string
+func (a *App) SaveAll(requests []SaveRequest) (paths []string, err error) {
+	defer a.guard("SaveAll", &err)
 	for _, req := range requests {
-		out, err := a.SaveFile(req)
-		if err != nil {
-			return paths, fmt.Errorf("saving %q: %w", req.FileID, err)
+		out, e := a.SaveFile(req)
+		if e != nil {
+			return paths, fmt.Errorf("saving %q: %w", req.FileID, e)
 		}
 		paths = append(paths, out)
 	}
@@ -593,11 +612,12 @@ func (a *App) SaveAll(requests []SaveRequest) ([]string, error) {
 
 // CheckAutosave returns the project state if an autosave exists and is dirty,
 // otherwise returns nil.
-func (a *App) CheckAutosave() (*project.ProjectState, error) {
+func (a *App) CheckAutosave() (state *project.ProjectState, err error) {
+	defer a.guard("CheckAutosave", &err)
 	if !a.projectMgr.HasAutosave() {
 		return nil, nil
 	}
-	state, err := a.projectMgr.Load()
+	state, err = a.projectMgr.Load()
 	if err != nil {
 		return nil, err
 	}
@@ -608,23 +628,27 @@ func (a *App) CheckAutosave() (*project.ProjectState, error) {
 }
 
 // RestoreProject loads and returns the saved project state from disk.
-func (a *App) RestoreProject() (*project.ProjectState, error) {
+func (a *App) RestoreProject() (state *project.ProjectState, err error) {
+	defer a.guard("RestoreProject", &err)
 	return a.projectMgr.Load()
 }
 
 // Autosave sets the SavedAt timestamp and persists the project state to disk.
-func (a *App) Autosave(state *project.ProjectState) error {
+func (a *App) Autosave(state *project.ProjectState) (err error) {
+	defer a.guard("Autosave", &err)
 	state.SavedAt = time.Now()
 	return a.projectMgr.Save(state)
 }
 
 // DeleteAutosave removes the autosave file from disk.
-func (a *App) DeleteAutosave() error {
+func (a *App) DeleteAutosave() (err error) {
+	defer a.guard("DeleteAutosave", &err)
 	return a.projectMgr.Delete()
 }
 
 // GetVideoDuration returns the total duration of the given video file in milliseconds.
-func (a *App) GetVideoDuration(videoPath string) (int64, error) {
+func (a *App) GetVideoDuration(videoPath string) (ms int64, err error) {
+	defer a.guard("GetVideoDuration", &err)
 	if a.extractor == nil {
 		return 0, fmt.Errorf("ffmpeg not available")
 	}
