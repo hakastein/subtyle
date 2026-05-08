@@ -76,6 +76,9 @@ func newApp() *App {
 	return newAppWithDataDir(resolveDataDir())
 }
 
+// newAppWithDataDir constructs an App rooted at the given data directory.
+// Used by main() so dataDir can be resolved (and crashlog can be initialized)
+// before the App is built.
 func newAppWithDataDir(dataDir string) *App {
 	return &App{
 		dataDir:     dataDir,
