@@ -256,6 +256,43 @@ func readStderrFatalTail(path string) string {
 	return out
 }
 
+// RedirectStderr rotates the previous run's stderr.log to stderr.prev.log,
+// opens a fresh stderr.log, assigns os.Stderr to it, and (on Windows) sets
+// the OS-level error handle so child processes inherit the same target.
+//
+// Must be called after Init.
+func RedirectStderr() error {
+	mu.Lock()
+	logp := logPath
+	mu.Unlock()
+	if logp == "" {
+		return fmt.Errorf("crashlog: Init must be called before RedirectStderr")
+	}
+	dir := filepath.Dir(logp)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("mkdir %s: %w", dir, err)
+	}
+
+	stderrPath := filepath.Join(dir, "stderr.log")
+	prevPath := filepath.Join(dir, "stderr.prev.log")
+
+	if _, err := os.Stat(stderrPath); err == nil {
+		_ = os.Remove(prevPath)
+		if err := os.Rename(stderrPath, prevPath); err != nil {
+			return fmt.Errorf("rotate stderr.log: %w", err)
+		}
+	}
+
+	f, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return fmt.Errorf("open stderr.log: %w", err)
+	}
+
+	os.Stderr = f
+	osSetStderrHandle(f) // platform-specific; no-op on non-Windows
+	return nil
+}
+
 // lastLabel reads the most recent "Label: X" from crash.log. Best-effort.
 func lastLabel(path string) string {
 	b, err := os.ReadFile(path)

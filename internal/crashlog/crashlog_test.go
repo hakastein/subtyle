@@ -175,3 +175,38 @@ func TestAcknowledgeRotatesFiles(t *testing.T) {
 		t.Fatalf("second Ack should be idempotent: %v", err)
 	}
 }
+
+func TestRedirectStderrRotatesPrev(t *testing.T) {
+	dir := t.TempDir()
+	resetForTest(t, dir)
+
+	stderrPath := filepath.Join(dir, "stderr.log")
+	if err := os.WriteFile(stderrPath, []byte("old run output\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	origStderr := os.Stderr
+	t.Cleanup(func() { os.Stderr = origStderr })
+
+	if err := RedirectStderr(); err != nil {
+		t.Fatalf("RedirectStderr: %v", err)
+	}
+
+	prev, err := os.ReadFile(filepath.Join(dir, "stderr.prev.log"))
+	if err != nil {
+		t.Fatalf("stderr.prev.log not created: %v", err)
+	}
+	if !strings.Contains(string(prev), "old run output") {
+		t.Errorf("prev: %q", prev)
+	}
+
+	st, err := os.Stat(stderrPath)
+	if err != nil {
+		t.Fatalf("fresh stderr.log not created: %v", err)
+	}
+	if st.Size() != 0 {
+		t.Errorf("fresh stderr.log should be empty, size=%d", st.Size())
+	}
+
+	_ = os.Stderr.Close()
+}
