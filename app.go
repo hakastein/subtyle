@@ -300,8 +300,11 @@ func (a *App) ScanFolder(dir string) (result *scan.FolderScanResult, err error) 
 
 	if a.extractor != nil {
 		if embedErr := a.scanEmbeddedTracks(dir, result); embedErr != nil {
-			runtime.EventsEmit(a.ctx, "progress:scan", map[string]interface{}{"stage": "done"})
-			return result, nil
+			runtime.EventsEmit(a.ctx, "debug:log",
+				fmt.Sprintf("scanEmbeddedTracks failed: %v", embedErr))
+			runtime.EventsEmit(a.ctx, "app:error",
+				fmt.Sprintf("Embedded subtitle scan failed: %v", embedErr))
+			// continue — partial result is still useful to the user
 		}
 	}
 
@@ -342,8 +345,15 @@ func (a *App) scanEmbeddedTracks(dir string, result *scan.FolderScanResult) erro
 		})
 
 		videoPath := filepath.Join(dir, name)
-		tracks, err := a.extractor.ListTracks(context.Background(), videoPath)
-		if err != nil || len(tracks) == 0 {
+		probeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		tracks, err := a.extractor.ListTracks(probeCtx, videoPath)
+		cancel()
+		if err != nil {
+			runtime.EventsEmit(a.ctx, "debug:log",
+				fmt.Sprintf("ListTracks failed for %s: %v", name, err))
+			continue
+		}
+		if len(tracks) == 0 {
 			continue
 		}
 
