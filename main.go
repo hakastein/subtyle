@@ -21,9 +21,14 @@ func main() {
 	dataDir := resolveDataDir()
 	crashlog.Init(dataDir)
 	if err := crashlog.RedirectStderr(); err != nil {
-		// Non-fatal: stderr stays attached to whatever it was. We can still
-		// produce a crash.log via WriteFatal.
+		// Best-effort: stderr capture is degraded but the app can still run.
+		// Surface a popup because stderr/crash.log writes may also be failing
+		// (same dataDir), and on a Windows GUI build there is no visible stderr.
 		crashlog.WriteFatal("RedirectStderr", err, nil)
+		crashlog.ShowFatalMessage(
+			"Subtitle Editor: diagnostics degraded",
+			"Could not redirect stderr to a log file.\nThe app will continue, but runtime fatals may not be captured.\n\nReason: "+err.Error(),
+		)
 	}
 
 	defer func() {
@@ -57,6 +62,7 @@ func main() {
 			"Subtitle Editor failed to start",
 			"The UI did not start.\n\nDetails:\n"+crashlog.Path(),
 		)
+		// osExit skips deferred funcs — we already wrote the dump and showed the popup.
 		osExit(1)
 	}
 }
