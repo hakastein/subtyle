@@ -46,15 +46,4 @@ window.addEventListener('unhandledrejection', (event) => {
   }
 })
 
-// Backend panics surfaced via Wails event
-if (typeof window !== 'undefined' && (window as unknown as { runtime?: { EventsOn: (event: string, cb: (msg: unknown) => void) => void } }).runtime) {
-  (window as unknown as { runtime: { EventsOn: (event: string, cb: (msg: unknown) => void) => void } }).runtime.EventsOn('app:error', (msg: unknown) => {
-    try {
-      useDebugStore().error(`[backend panic] ${msg}`)
-    } catch {
-      // ignore
-    }
-  })
-}
-
 app.mount('#app')
