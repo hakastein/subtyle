@@ -63,12 +63,21 @@ func (a *App) setFfmpegState(status string, progress float64, errMsg string) {
 	a.ffmpegStateMu.Unlock()
 }
 
-// getParsed returns a previously-loaded subtitle file by id.
-func (a *App) getParsed(id string) (*parser.SubtitleFile, bool) {
+// snapshotParsed returns a self-contained value copy of the parsed file under
+// the read lock. Callers can read its fields without further synchronization
+// because no one else holds a pointer to the snapshot.
+//
+// Slice fields (Events, Styles) share their backing arrays with the live entry.
+// That is safe in this codebase because all writers replace whole slices via
+// mutateParsed (sf.Events = full.Events) — no in-place element mutation.
+func (a *App) snapshotParsed(id string) (parser.SubtitleFile, bool) {
 	a.parsedFilesMu.RLock()
+	defer a.parsedFilesMu.RUnlock()
 	sf, ok := a.parsedFiles[id]
-	a.parsedFilesMu.RUnlock()
-	return sf, ok
+	if !ok {
+		return parser.SubtitleFile{}, false
+	}
+	return *sf, true
 }
 
 // setParsed inserts or replaces a parsed file by its ID.
@@ -412,7 +421,7 @@ func (a *App) ExtractTrack(videoPath string, trackIndex int, trackTitle string) 
 // and already-full tracks (still returns current events).
 func (a *App) EnsureFullTrack(fileID string, videoPath string) (events []parser.SubtitleEvent, err error) {
 	defer a.guard("EnsureFullTrack", &err)
-	sf, ok := a.getParsed(fileID)
+	sf, ok := a.snapshotParsed(fileID)
 	if !ok {
 		return nil, fmt.Errorf("file %q not loaded", fileID)
 	}
@@ -483,7 +492,7 @@ func (a *App) GeneratePreviewFrame(fileID string, videoPath string, styles []par
 		return nil, fmt.Errorf("ffmpeg not available")
 	}
 
-	orig, ok := a.getParsed(fileID)
+	orig, ok := a.snapshotParsed(fileID)
 	if !ok {
 		return nil, fmt.Errorf("file %q not found", fileID)
 	}
@@ -494,10 +503,10 @@ func (a *App) GeneratePreviewFrame(fileID string, videoPath string, styles []par
 		if _, err := a.EnsureFullTrack(fileID, videoPath); err != nil {
 			return nil, fmt.Errorf("ensure full track: %w", err)
 		}
-		orig, _ = a.getParsed(fileID)
+		orig, _ = a.snapshotParsed(fileID)
 	}
 
-	modified := *orig
+	modified := orig
 	modified.Styles = styles
 
 	runtime.EventsEmit(a.ctx, "debug:log", fmt.Sprintf("preview: file.Path=%q Source=%q styles=%d events=%d", modified.Path, modified.Source, len(modified.Styles), len(modified.Events)))
@@ -522,7 +531,7 @@ type SaveRequest struct {
 // SaveFile saves the styles for the given file. For embedded-source files,
 // the output is written next to videoPath as "<videoname>.[modified].ass".
 func (a *App) SaveFile(req SaveRequest) (string, error) {
-	sf, ok := a.getParsed(req.FileID)
+	sf, ok := a.snapshotParsed(req.FileID)
 	if !ok {
 		return "", fmt.Errorf("file %q not found", req.FileID)
 	}
@@ -532,11 +541,11 @@ func (a *App) SaveFile(req SaveRequest) (string, error) {
 		if _, err := a.EnsureFullTrack(req.FileID, req.VideoPath); err != nil {
 			return "", fmt.Errorf("ensure full track before save: %w", err)
 		}
-		sf, _ = a.getParsed(req.FileID)
+		sf, _ = a.snapshotParsed(req.FileID)
 	}
 
 	// Apply the provided styles.
-	modified := *sf
+	modified := sf
 	modified.Styles = req.Styles
 
 	var outPath string
