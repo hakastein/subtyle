@@ -153,6 +153,20 @@ func (a *App) GetCrashLogPath() string {
 	return crashlog.Path()
 }
 
+// GetLastCrash returns crash info from the previous run if any. Returns nil
+// when the previous run exited cleanly.
+func (a *App) GetLastCrash() *crashlog.CrashInfo {
+	defer a.guardLog("GetLastCrash")
+	return crashlog.LastUnacknowledged()
+}
+
+// AckCrash rotates crash.log and removes stderr.prev.log so the dialog
+// does not show again. Idempotent.
+func (a *App) AckCrash() (err error) {
+	defer a.guard("AckCrash", &err)
+	return crashlog.Acknowledge()
+}
+
 // initFFmpeg attempts to find or download the ffmpeg binary and emits
 // progress events to the frontend.
 func (a *App) initFFmpeg() {
