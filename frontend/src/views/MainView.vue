@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useMessage } from 'naive-ui'
+import { useMessage, useDialog } from 'naive-ui'
 import { useProjectStore } from '@/stores/project'
 import { usePreviewStore } from '@/stores/preview'
 import { useDebugStore } from '@/stores/debug'
@@ -12,6 +12,7 @@ import {
   onFFmpegProgress,
   onFFmpegError,
 } from '@/services/ffmpeg'
+import * as projectService from '@/services/project'
 import Toolbar from '@/components/Toolbar.vue'
 import FilePanel from '@/components/FilePanel.vue'
 import StyleEditor from '@/components/StyleEditor.vue'
@@ -21,6 +22,7 @@ import StatusBar from '@/components/StatusBar.vue'
 
 const { t } = useI18n()
 const message = useMessage()
+const dialog = useDialog()
 const projectStore = useProjectStore()
 const previewStore = usePreviewStore()
 const debug = useDebugStore()
@@ -98,7 +100,7 @@ async function logFfmpegDiag() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   window.addEventListener('keydown', handleKeydown)
 
   debug.info('MainView mounted, registering ffmpeg events')
@@ -141,7 +143,7 @@ onMounted(() => {
 
   window.runtime.EventsOn('app:error', (msg: unknown) => {
     const text = String(msg ?? '')
-    message.error(`Ошибка: ${text}`, { duration: 0, closable: true })
+    message.error(`${t('crash.errorPrefix')}: ${text}`, { duration: 0, closable: true })
     debug.error(`[backend] ${text}`)
   })
 
@@ -165,6 +167,35 @@ onMounted(() => {
 
   // One-shot state sync — in case events fired before this mount.
   syncFfmpegState()
+
+  // Previous-run crash dialog: if the prior process produced a dump, surface it.
+  try {
+    const lastCrash = await projectService.getLastCrash()
+    if (lastCrash) {
+      dialog.error({
+        title: t('crash.previousRun.title'),
+        content: t('crash.previousRun.content', {
+          time: lastCrash.time,
+          label: lastCrash.label,
+        }),
+        positiveText: t('crash.previousRun.openLog'),
+        negativeText: t('crash.previousRun.dismiss'),
+        onPositiveClick: () => {
+          try {
+            (window as unknown as { runtime: { BrowserOpenURL?: (u: string) => void } })
+              .runtime.BrowserOpenURL?.(`file://${lastCrash.path}`)
+          } catch (e) {
+            debug.error(`open log failed: ${e}`)
+          }
+          void projectService.ackCrash()
+        },
+        onNegativeClick: () => { void projectService.ackCrash() },
+        onClose: () => { void projectService.ackCrash() },
+      })
+    }
+  } catch (err) {
+    debug.error(`getLastCrash failed: ${err}`)
+  }
 })
 
 onUnmounted(() => {

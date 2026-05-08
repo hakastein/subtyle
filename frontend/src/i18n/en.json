@@ -19,5 +19,14 @@
   "timeline": { "noEvents": "No events for selected style" },
   "ffmpeg": { "downloading": "ffmpeg not found, downloading...", "progress": "Downloading ffmpeg: {percent}%", "ready": "ffmpeg ready", "error": "ffmpeg error: {message}" },
   "project": { "restoreTitle": "Unsaved Work Found", "restoreMessage": "There is unsaved work from {date}. Would you like to continue?", "restoreYes": "Continue", "restoreNo": "Start Fresh", "saved": "Saved successfully", "saveError": "Failed to save: {message}" },
-  "tracks": { "selectTitle": "Select Subtitle Tracks", "selectMessage": "Choose which subtitle tracks to extract:", "extract": "Extract", "cancel": "Cancel" }
+  "tracks": { "selectTitle": "Select Subtitle Tracks", "selectMessage": "Choose which subtitle tracks to extract:", "extract": "Extract", "cancel": "Cancel" },
+  "crash": {
+    "previousRun": {
+      "title": "Previous run crashed",
+      "content": "The application crashed during the previous run.\n\nWhen: {time}\nWhat: {label}\n\nThe full crash report can be opened in your default text editor.",
+      "openLog": "Open crash log",
+      "dismiss": "Dismiss"
+    },
+    "errorPrefix": "Error"
+  }
 }

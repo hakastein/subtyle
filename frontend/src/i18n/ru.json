@@ -19,5 +19,14 @@
   "timeline": { "noEvents": "Нет событий для выбранного стиля" },
   "ffmpeg": { "downloading": "ffmpeg не найден, скачиваю...", "progress": "Скачивание ffmpeg: {percent}%", "ready": "ffmpeg готов", "error": "Ошибка ffmpeg: {message}" },
   "project": { "restoreTitle": "Найдена незавершённая работа", "restoreMessage": "Есть незавершённая работа от {date}. Продолжить?", "restoreYes": "Продолжить", "restoreNo": "Начать заново", "saved": "Сохранено", "saveError": "Ошибка сохранения: {message}" },
-  "tracks": { "selectTitle": "Выбор дорожек субтитров", "selectMessage": "Выберите дорожки для извлечения:", "extract": "Извлечь", "cancel": "Отмена" }
+  "tracks": { "selectTitle": "Выбор дорожек субтитров", "selectMessage": "Выберите дорожки для извлечения:", "extract": "Извлечь", "cancel": "Отмена" },
+  "crash": {
+    "previousRun": {
+      "title": "Прошлый запуск упал",
+      "content": "Приложение упало во время прошлого запуска.\n\nКогда: {time}\nГде: {label}\n\nПолный отчёт можно открыть в текстовом редакторе.",
+      "openLog": "Открыть лог",
+      "dismiss": "Закрыть"
+    },
+    "errorPrefix": "Ошибка"
+  }
 }
