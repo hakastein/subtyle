@@ -61,14 +61,22 @@ func (a *App) setFfmpegState(status string, progress float64, errMsg string) {
 	a.ffmpegStateMu.Unlock()
 }
 
+// resolveDataDir picks the directory for crash logs, autosaves, and the
+// downloaded ffmpeg binary. Falls back to "." if UserConfigDir fails.
+func resolveDataDir() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		dir = "."
+	}
+	return filepath.Join(dir, "subtitles-editor")
+}
+
 // newApp creates a new App with all managers initialized.
 func newApp() *App {
-	dataDir, err := os.UserConfigDir()
-	if err != nil {
-		dataDir = "."
-	}
-	dataDir = filepath.Join(dataDir, "subtitles-editor")
+	return newAppWithDataDir(resolveDataDir())
+}
 
+func newAppWithDataDir(dataDir string) *App {
 	return &App{
 		dataDir:     dataDir,
 		ffmpegMgr:   ffmpeg.NewManager(dataDir),
@@ -81,7 +89,6 @@ func newApp() *App {
 // initialization is launched in a goroutine so the UI is not blocked.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	crashlog.Init(a.dataDir)
 	go crashlog.Guard("initFFmpeg", a.initFFmpeg)
 }
 
