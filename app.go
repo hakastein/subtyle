@@ -47,6 +47,8 @@ type App struct {
 	dataDir     string
 	parsedFiles map[string]*parser.SubtitleFile
 
+	parsedFilesMu sync.RWMutex // guards parsedFiles
+
 	ffmpegStateMu sync.Mutex
 	ffmpegState   FfmpegState
 
@@ -59,6 +61,34 @@ func (a *App) setFfmpegState(status string, progress float64, errMsg string) {
 	a.ffmpegStateMu.Lock()
 	a.ffmpegState = FfmpegState{Status: status, Progress: progress, Error: errMsg}
 	a.ffmpegStateMu.Unlock()
+}
+
+// getParsed returns a previously-loaded subtitle file by id.
+func (a *App) getParsed(id string) (*parser.SubtitleFile, bool) {
+	a.parsedFilesMu.RLock()
+	sf, ok := a.parsedFiles[id]
+	a.parsedFilesMu.RUnlock()
+	return sf, ok
+}
+
+// setParsed inserts or replaces a parsed file by its ID.
+func (a *App) setParsed(sf *parser.SubtitleFile) {
+	a.parsedFilesMu.Lock()
+	a.parsedFiles[sf.ID] = sf
+	a.parsedFilesMu.Unlock()
+}
+
+// mutateParsed runs fn under the write lock so look-up + modify is atomic.
+// Returns false if no file with that id exists.
+func (a *App) mutateParsed(id string, fn func(*parser.SubtitleFile)) bool {
+	a.parsedFilesMu.Lock()
+	defer a.parsedFilesMu.Unlock()
+	sf, ok := a.parsedFiles[id]
+	if !ok {
+		return false
+	}
+	fn(sf)
+	return true
 }
 
 // resolveDataDir picks the directory for crash logs, autosaves, and the
@@ -306,7 +336,7 @@ func (a *App) ParseFile(path string) (sf *parser.SubtitleFile, err error) {
 	if err != nil {
 		return nil, err
 	}
-	a.parsedFiles[sf.ID] = sf
+	a.setParsed(sf)
 	return sf, nil
 }
 
@@ -373,7 +403,7 @@ func (a *App) ExtractTrack(videoPath string, trackIndex int, trackTitle string) 
 	sf.TrackID = trackIndex
 	sf.TrackTitle = trackTitle
 	_ = hasEvents // kept for clarity; callers check len(sf.Events)
-	a.parsedFiles[sf.ID] = sf
+	a.setParsed(sf)
 	return sf, nil
 }
 
@@ -382,7 +412,7 @@ func (a *App) ExtractTrack(videoPath string, trackIndex int, trackTitle string) 
 // and already-full tracks (still returns current events).
 func (a *App) EnsureFullTrack(fileID string, videoPath string) (events []parser.SubtitleEvent, err error) {
 	defer a.guard("EnsureFullTrack", &err)
-	sf, ok := a.parsedFiles[fileID]
+	sf, ok := a.getParsed(fileID)
 	if !ok {
 		return nil, fmt.Errorf("file %q not loaded", fileID)
 	}
@@ -411,10 +441,13 @@ func (a *App) EnsureFullTrack(fileID string, videoPath string) (events []parser.
 	if err != nil {
 		return nil, fmt.Errorf("parse full: %w", err)
 	}
-	// Preserve user-modified styles; replace only events + path.
-	sf.Events = full.Events
-	sf.Path = fullPath
-	return sf.Events, nil
+	if !a.mutateParsed(fileID, func(sf *parser.SubtitleFile) {
+		sf.Events = full.Events
+		sf.Path = fullPath
+	}) {
+		return nil, fmt.Errorf("file %q gone during extract", fileID)
+	}
+	return full.Events, nil
 }
 
 // existsAndFresh reports whether outPath exists and its mtime is >= the source's mtime.
@@ -450,7 +483,7 @@ func (a *App) GeneratePreviewFrame(fileID string, videoPath string, styles []par
 		return nil, fmt.Errorf("ffmpeg not available")
 	}
 
-	orig, ok := a.parsedFiles[fileID]
+	orig, ok := a.getParsed(fileID)
 	if !ok {
 		return nil, fmt.Errorf("file %q not found", fileID)
 	}
@@ -461,7 +494,7 @@ func (a *App) GeneratePreviewFrame(fileID string, videoPath string, styles []par
 		if _, err := a.EnsureFullTrack(fileID, videoPath); err != nil {
 			return nil, fmt.Errorf("ensure full track: %w", err)
 		}
-		orig = a.parsedFiles[fileID]
+		orig, _ = a.getParsed(fileID)
 	}
 
 	modified := *orig
@@ -489,7 +522,7 @@ type SaveRequest struct {
 // SaveFile saves the styles for the given file. For embedded-source files,
 // the output is written next to videoPath as "<videoname>.[modified].ass".
 func (a *App) SaveFile(req SaveRequest) (string, error) {
-	sf, ok := a.parsedFiles[req.FileID]
+	sf, ok := a.getParsed(req.FileID)
 	if !ok {
 		return "", fmt.Errorf("file %q not found", req.FileID)
 	}
@@ -499,7 +532,7 @@ func (a *App) SaveFile(req SaveRequest) (string, error) {
 		if _, err := a.EnsureFullTrack(req.FileID, req.VideoPath); err != nil {
 			return "", fmt.Errorf("ensure full track before save: %w", err)
 		}
-		sf = a.parsedFiles[req.FileID]
+		sf, _ = a.getParsed(req.FileID)
 	}
 
 	// Apply the provided styles.
