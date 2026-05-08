@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 )
@@ -118,4 +119,154 @@ func Guard(label string, fn func()) {
 		_ = Recover(label)
 	}()
 	fn()
+}
+
+// CrashInfo describes a crash discovered from the previous run.
+type CrashInfo struct {
+	Time       string `json:"time"`       // RFC3339
+	Label      string `json:"label"`      // e.g. "ExtractTrack" or "runtime fatal"
+	Path       string `json:"path"`       // path to the file the user should open
+	StderrTail string `json:"stderrTail"` // filtered tail of stderr.prev.log; may be empty
+}
+
+// WriteFatal writes a panic-like dump without requiring an active recover().
+// stack may be nil if the caller doesn't have one (e.g. wails.Run returned an error).
+func WriteFatal(label string, value interface{}, stack []byte) {
+	ctx := snapshotContext()
+	operationLine := ""
+	if ctx != "" {
+		operationLine = fmt.Sprintf("Operation: %s\n", ctx)
+	}
+	stackBlock := ""
+	if len(stack) > 0 {
+		stackBlock = "Stack:\n" + string(stack) + "\n"
+	}
+	entry := fmt.Sprintf(
+		"\n=== FATAL at %s ===\nLabel: %s\n%sValue: %v\n%s",
+		time.Now().Format(time.RFC3339),
+		label,
+		operationLine,
+		value,
+		stackBlock,
+	)
+	fmt.Fprint(os.Stderr, entry)
+
+	mu.Lock()
+	path := logPath
+	mu.Unlock()
+	if path == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0755)
+	if f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); err == nil {
+		_, _ = f.WriteString(entry)
+		_ = f.Close()
+	}
+}
+
+// LastUnacknowledged returns CrashInfo for the previous run if either crash.log
+// has content or stderr.prev.log shows a runtime fatal. Returns nil otherwise.
+func LastUnacknowledged() *CrashInfo {
+	mu.Lock()
+	path := logPath
+	mu.Unlock()
+	if path == "" {
+		return nil
+	}
+	dir := filepath.Dir(path)
+
+	stderrTail := readStderrFatalTail(filepath.Join(dir, "stderr.prev.log"))
+
+	if st, err := os.Stat(path); err == nil && !st.IsDir() && st.Size() > 0 {
+		return &CrashInfo{
+			Time:       st.ModTime().Format(time.RFC3339),
+			Label:      lastLabel(path),
+			Path:       path,
+			StderrTail: stderrTail,
+		}
+	}
+
+	if stderrTail != "" {
+		prevPath := filepath.Join(dir, "stderr.prev.log")
+		st, _ := os.Stat(prevPath)
+		ts := time.Now().Format(time.RFC3339)
+		if st != nil {
+			ts = st.ModTime().Format(time.RFC3339)
+		}
+		return &CrashInfo{
+			Time:       ts,
+			Label:      "runtime fatal",
+			Path:       prevPath,
+			StderrTail: stderrTail,
+		}
+	}
+
+	return nil
+}
+
+// Acknowledge rotates crash.log to crash.<RFC3339>.log and removes stderr.prev.log.
+// Idempotent.
+func Acknowledge() error {
+	mu.Lock()
+	path := logPath
+	mu.Unlock()
+	if path == "" {
+		return nil
+	}
+	dir := filepath.Dir(path)
+	ts := time.Now().UTC().Format("20060102T150405Z")
+
+	if _, err := os.Stat(path); err == nil {
+		rotated := filepath.Join(dir, fmt.Sprintf("crash.%s.log", ts))
+		if err := os.Rename(path, rotated); err != nil {
+			return fmt.Errorf("rotate crash.log: %w", err)
+		}
+	}
+	prevPath := filepath.Join(dir, "stderr.prev.log")
+	if err := os.Remove(prevPath); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove stderr.prev.log: %w", err)
+	}
+	return nil
+}
+
+// readStderrFatalTail returns up to ~4KB of lines containing fatal-runtime keywords
+// from the given file. Returns empty string if the file is missing or has none.
+func readStderrFatalTail(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	keywords := []string{"panic:", "fatal error:", "runtime:", "goroutine "}
+	var matched []string
+	for _, line := range strings.Split(string(b), "\n") {
+		for _, k := range keywords {
+			if strings.Contains(line, k) {
+				matched = append(matched, line)
+				break
+			}
+		}
+	}
+	if len(matched) == 0 {
+		return ""
+	}
+	out := strings.Join(matched, "\n")
+	if len(out) > 4096 {
+		out = "..." + out[len(out)-4096:]
+	}
+	return out
+}
+
+// lastLabel reads the most recent "Label: X" from crash.log. Best-effort.
+func lastLabel(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "panic"
+	}
+	lines := strings.Split(string(b), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(lines[i], "Label: ") {
+			return strings.TrimPrefix(lines[i], "Label: ")
+		}
+	}
+	return "panic"
 }
