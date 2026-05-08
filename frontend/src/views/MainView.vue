@@ -139,6 +139,12 @@ onMounted(() => {
     debug.info(`[backend] ${msg}`)
   })
 
+  window.runtime.EventsOn('app:error', (msg: unknown) => {
+    const text = String(msg ?? '')
+    message.error(`Ошибка: ${text}`, { duration: 0, closable: true })
+    debug.error(`[backend] ${text}`)
+  })
+
   window.runtime.EventsOn('progress:scan', (data: unknown) => {
     const d = data as { stage: string; current?: number; total?: number; message?: string }
     if (d.stage === 'done') {
