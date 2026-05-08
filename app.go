@@ -369,6 +369,8 @@ func (a *App) scanEmbeddedTracks(dir string, result *scan.FolderScanResult) erro
 
 // ParseFile parses an ASS/SSA subtitle file from the given path and caches it.
 func (a *App) ParseFile(path string) (sf *parser.SubtitleFile, err error) {
+	crashlog.SetContext(fmt.Sprintf("ParseFile %s", filepath.Base(path)))
+	defer crashlog.ClearContext()
 	defer a.guard("ParseFile", &err)
 	sf, err = parser.ParseFile(path)
 	if err != nil {
@@ -392,6 +394,9 @@ func (a *App) trackCachePaths(videoPath string, trackIndex int) (string, string)
 // Events are loaded on-demand via EnsureFullTrack when preview or save needs them.
 // Falls back to ffmpeg for non-MKV sources or when native parsing fails.
 func (a *App) ExtractTrack(videoPath string, trackIndex int, trackTitle string) (sf *parser.SubtitleFile, err error) {
+	crashlog.SetContext(fmt.Sprintf("ExtractTrack %s track=%d",
+		filepath.Base(videoPath), trackIndex))
+	defer crashlog.ClearContext()
 	defer a.guard("ExtractTrack", &err)
 	if a.extractor == nil {
 		return nil, fmt.Errorf("ffmpeg not available")
@@ -449,6 +454,9 @@ func (a *App) ExtractTrack(videoPath string, trackIndex int, trackTitle string) 
 // all events. Returns the up-to-date events slice. No-op for external files
 // and already-full tracks (still returns current events).
 func (a *App) EnsureFullTrack(fileID string, videoPath string) (events []parser.SubtitleEvent, err error) {
+	crashlog.SetContext(fmt.Sprintf("EnsureFullTrack %s id=%s",
+		filepath.Base(videoPath), fileID))
+	defer crashlog.ClearContext()
 	defer a.guard("EnsureFullTrack", &err)
 	sf, ok := a.snapshotParsed(fileID)
 	if !ok {
@@ -516,6 +524,9 @@ func sanitizeFilename(s string) string {
 // GeneratePreviewFrame renders a single preview frame for the given file
 // with the provided styles applied at the given time offset (in milliseconds).
 func (a *App) GeneratePreviewFrame(fileID string, videoPath string, styles []parser.SubtitleStyle, atMs int64) (result *preview.FrameResult, err error) {
+	crashlog.SetContext(fmt.Sprintf("GeneratePreviewFrame %s id=%s",
+		filepath.Base(videoPath), fileID))
+	defer crashlog.ClearContext()
 	defer a.guard("GeneratePreviewFrame", &err)
 	if a.previewGen == nil {
 		return nil, fmt.Errorf("ffmpeg not available")
@@ -560,6 +571,8 @@ type SaveRequest struct {
 // SaveFile saves the styles for the given file. For embedded-source files,
 // the output is written next to videoPath as "<videoname>.[modified].ass".
 func (a *App) SaveFile(req SaveRequest) (outPath string, err error) {
+	crashlog.SetContext(fmt.Sprintf("SaveFile id=%s", req.FileID))
+	defer crashlog.ClearContext()
 	defer a.guard("SaveFile", &err)
 	sf, ok := a.snapshotParsed(req.FileID)
 	if !ok {
