@@ -41,6 +41,20 @@ export const useProgressStore = defineStore('progress', () => {
     load.value = emptyStream()
   }
 
+  const save = ref<ProgressStream>(emptyStream())
+
+  function startSave(message: string, total: number = 0): void {
+    save.value = { active: true, message, current: 0, total }
+  }
+
+  function updateSave(current: number, total: number, message: string): void {
+    save.value = { active: true, message, current, total }
+  }
+
+  function finishSave(): void {
+    save.value = emptyStream()
+  }
+
   function startPreview(): void {
     preview.value = { busy: true }
   }
@@ -52,6 +66,7 @@ export const useProgressStore = defineStore('progress', () => {
   return {
     scan,
     load,
+    save,
     preview,
     startScan,
     updateScan,
@@ -59,6 +74,9 @@ export const useProgressStore = defineStore('progress', () => {
     startLoad,
     updateLoad,
     finishLoad,
+    startSave,
+    updateSave,
+    finishSave,
     startPreview,
     finishPreview,
   }
