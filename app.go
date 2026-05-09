@@ -582,6 +582,31 @@ type SaveRequest struct {
 	Styles    []parser.SubtitleStyle `json:"styles"`
 }
 
+// outPathFor computes the output path for a save request, using the same
+// rules SaveFile applies: embedded files go next to the video as
+// "<videobase>.<title>.ass" (or "<videobase>.track<N>.ass" if no title);
+// external files overwrite their original sf.Path.
+//
+// Used by both SaveFile (to actually write) and SaveAll (to label the
+// progress event before the slow extract runs).
+func (a *App) outPathFor(sf *parser.SubtitleFile, req SaveRequest) (string, error) {
+	if sf.Source == "embedded" {
+		if req.VideoPath == "" {
+			return "", fmt.Errorf("videoPath required for embedded file %q", req.FileID)
+		}
+		videoDir := filepath.Dir(req.VideoPath)
+		videoBase := strings.TrimSuffix(filepath.Base(req.VideoPath), filepath.Ext(req.VideoPath))
+		var suffix string
+		if sf.TrackTitle != "" {
+			suffix = sanitizeFilename(sf.TrackTitle)
+		} else {
+			suffix = fmt.Sprintf("track%d", sf.TrackID)
+		}
+		return filepath.Join(videoDir, fmt.Sprintf("%s.%s.ass", videoBase, suffix)), nil
+	}
+	return sf.Path, nil
+}
+
 // SaveFile saves the styles for the given file. For embedded-source files,
 // the output is written next to videoPath as "<videoname>.[modified].ass".
 func (a *App) SaveFile(req SaveRequest) (outPath string, err error) {
@@ -605,24 +630,9 @@ func (a *App) SaveFile(req SaveRequest) (outPath string, err error) {
 	modified := sf
 	modified.Styles = req.Styles
 
-	if sf.Source == "embedded" {
-		if req.VideoPath == "" {
-			return "", fmt.Errorf("videoPath required for embedded file %q", req.FileID)
-		}
-		// Save next to the video file.
-		// Use track title if available: <videobase>.<title>.ass
-		// Fall back to track index if title is empty: <videobase>.track<N>.ass
-		videoDir := filepath.Dir(req.VideoPath)
-		videoBase := strings.TrimSuffix(filepath.Base(req.VideoPath), filepath.Ext(req.VideoPath))
-		var suffix string
-		if sf.TrackTitle != "" {
-			suffix = sanitizeFilename(sf.TrackTitle)
-		} else {
-			suffix = fmt.Sprintf("track%d", sf.TrackID)
-		}
-		outPath = filepath.Join(videoDir, fmt.Sprintf("%s.%s.ass", videoBase, suffix))
-	} else {
-		outPath = sf.Path
+	outPath, err = a.outPathFor(&sf, req)
+	if err != nil {
+		return "", err
 	}
 
 	runtime.EventsEmit(a.ctx, "debug:log", fmt.Sprintf("SaveFile: %s (source=%s) → %s", req.FileID, sf.Source, outPath))
