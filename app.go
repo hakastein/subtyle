@@ -645,9 +645,33 @@ func (a *App) SaveFile(req SaveRequest) (outPath string, err error) {
 
 // SaveAll iterates over the provided save requests and calls SaveFile for each.
 // Returns a list of paths that were written, one per successful save.
+// Emits progress:save events so the UI can show a per-file progress bar.
 func (a *App) SaveAll(requests []SaveRequest) (paths []string, err error) {
 	defer a.guard("SaveAll", &err)
-	for _, req := range requests {
+	defer runtime.EventsEmit(a.ctx, "progress:save", map[string]interface{}{"stage": "done"})
+
+	total := len(requests)
+	for i, req := range requests {
+		// Resolve the destination filename up front so the user sees it during
+		// the slow extract phase (EnsureFullTrack inside SaveFile), not after.
+		var label string
+		if sf, ok := a.snapshotParsed(req.FileID); ok {
+			if p, perr := a.outPathFor(&sf, req); perr == nil {
+				label = filepath.Base(p)
+			} else {
+				label = req.FileID
+			}
+		} else {
+			label = req.FileID
+		}
+
+		runtime.EventsEmit(a.ctx, "progress:save", map[string]interface{}{
+			"stage":   "saving",
+			"current": i + 1,
+			"total":   total,
+			"message": label,
+		})
+
 		out, e := a.SaveFile(req)
 		if e != nil {
 			return paths, fmt.Errorf("saving %q: %w", req.FileID, e)
