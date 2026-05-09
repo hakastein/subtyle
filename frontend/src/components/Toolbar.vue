@@ -22,7 +22,7 @@ const currentLocale = computed({
   set: (val: string) => setLocale(val),
 })
 
-const canSave = computed(() => projectStore.dirty)
+const canSave = computed(() => projectStore.dirty && !progressStore.save.active)
 const canUndo = computed(() => undoStore.canUndo())
 const canRedo = computed(() => undoStore.canRedo())
 
@@ -70,6 +70,18 @@ function handleRedo() {
         style="width: 200px"
       />
       <span class="scan-message">{{ progressStore.scan.message }}</span>
+    </div>
+    <div v-if="progressStore.save.active" class="scan-progress">
+      <NProgress
+        type="line"
+        :percentage="progressStore.save.total > 0
+          ? Math.round((progressStore.save.current / progressStore.save.total) * 100)
+          : 0"
+        :indicator-placement="'inside'"
+        :height="14"
+        style="width: 200px"
+      />
+      <span class="scan-message">{{ t('toolbar.savingFile') }}: {{ progressStore.save.message }}</span>
     </div>
     <NSelect
       v-model:value="currentLocale"
