@@ -157,6 +157,15 @@ onMounted(async () => {
     }
   })
 
+  window.runtime.EventsOn('progress:save', (data: unknown) => {
+    const d = data as { stage: string; current?: number; total?: number; message?: string }
+    if (d.stage === 'done') {
+      progressStore.finishSave()
+    } else {
+      progressStore.updateSave(d.current ?? 0, d.total ?? 0, d.message ?? '')
+    }
+  })
+
   // Embedded tracks discovered after a delayed ffmpeg-ready — append to scan state.
   window.runtime.EventsOn('scan:embedded-added', (data: unknown) => {
     const files = data as Array<{ path: string; videoPath: string; type: string; tracks: unknown[] }>
