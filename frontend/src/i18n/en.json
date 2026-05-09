@@ -1,6 +1,6 @@
 {
   "app": { "title": "Subtitle Style Editor" },
-  "toolbar": { "open": "Open Folder", "save": "Save", "undo": "Undo", "redo": "Redo" },
+  "toolbar": { "open": "Open Folder", "save": "Save", "undo": "Undo", "redo": "Redo", "savingFile": "Saving" },
   "fileTree": { "title": "Files & Styles", "noFiles": "No files loaded. Open a folder to begin.", "embedded": "embedded" },
   "editor": {
     "title": "Style Editor", "noSelection": "Select a style to edit",
